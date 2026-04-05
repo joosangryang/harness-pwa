@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>하네스 파일 탐색기</title>
+  <meta name="theme-color" content="#111827" />
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root { --bg:#0b1220; --card:#111827; --muted:#94a3b8; --text:#f8fafc; --line:#243244; --accent:#38bdf8; --danger:#fb7185; }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    header{position:sticky;top:0;background:rgba(11,18,32,.95);backdrop-filter:blur(8px);padding:14px 16px;border-bottom:1px solid var(--line);z-index:5}
+    h1{margin:0;font-size:20px}
+    .sub{margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
+    main{padding:14px 14px 88px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    button,.btn{border:1px solid var(--line);background:#172033;color:var(--text);padding:10px 12px;border-radius:12px;font-size:14px}
+    button.primary{background:var(--accent);color:#00111a;border-color:transparent;font-weight:700}
+    button.danger{background:#3a1420;color:#ffd7df;border-color:#5d1d31}
+    input,select{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#0f172a;color:var(--text)}
+    .tabs{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:10px 12px;background:rgba(11,18,32,.97);border-top:1px solid var(--line)}
+    .tab{padding:10px 6px;border-radius:12px;text-align:center;color:var(--muted);background:#0f172a;border:1px solid var(--line);font-size:13px}
+    .tab.active{background:#172033;color:var(--text)}
+    .hidden{display:none}
+    .file{padding:12px;border:1px solid var(--line);border-radius:14px;margin-top:10px}
+    .name{font-weight:700;font-size:14px;word-break:break-all}
+    .meta{color:var(--muted);font-size:12px;margin-top:4px}
+    .tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:999px;background:#122133;border:1px solid var(--line);color:#cbd5e1}
+    .muted{color:var(--muted)}
+    .install{font-size:13px;line-height:1.5}
+    .preview{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+    img,iframe,pre{width:100%;display:block;background:#fff}
+    pre{white-space:pre-wrap;padding:12px;background:#0f172a;color:#dbeafe}
+    .encoding{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  </style>
+</head>
+<body>
+<header>
+  <h1>하네스 파일 탐색기</h1>
+  <div class="sub">아이폰 Safari 홈 화면 추가용 · 한글 TXT 인코딩 보정 포함</div>
+</header>
+
+<main>
+  <section id="view-explorer">
+    <div class="card">
+      <div class="row">
+        <input id="picker" type="file" multiple />
+        <button class="primary" onclick="importFiles()">파일 가져오기</button>
+      </div>
+      <div class="sub">아이폰 전체 파일 자동 탐색은 제한됩니다. 가져온 파일 기준으로 탐색합니다.</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="searchInput" placeholder="파일명 검색" oninput="render()" />
+        <select id="sortBy" onchange="render()">
+          <option value="name">이름순</option>
+          <option value="date">날짜순</option>
+          <option value="size">크기순</option>
+          <option value="type">종류순</option>
+        </select>
+      </div>
+    </div>
+    <div id="fileList"></div>
+  </section>
+
+  <section id="view-search" class="hidden">
+    <div class="card">
+      <input id="globalSearch" placeholder="전체 검색" oninput="renderSearch()" />
+      <div class="sub" style="margin-top:8px">최근 검색어는 브라우저에 저장됩니다.</div>
+    </div>
+    <div class="card">
+      <div><strong>최근 검색어</strong></div>
+      <div id="recentSearches" class="sub" style="margin-top:8px"></div>
+    </div>
+    <div id="searchResults"></div>
+  </section>
+
+  <section id="view-unused" class="hidden">
+    <div class="card">
+      <select id="unusedDays" onchange="renderUnused()">
+        <option value="7">7일 이상 미사용</option>
+        <option value="30" selected>30일 이상 미사용</option>
+        <option value="90">90일 이상 미사용</option>
+        <option value="180">180일 이상 미사용</option>
+      </select>
+    </div>
+    <div id="unusedList"></div>
+  </section>
+
+  <section id="view-settings" class="hidden">
+    <div class="card">
+      <div><strong>설치 방법</strong></div>
+      <div class="install" style="margin-top:8px">
+        Safari에서 이 페이지를 열고, 아래 공유 버튼을 눌러 <strong>홈 화면에 추가</strong>를 선택하면 됩니다.
+      </div>
+    </div>
+    <div class="card">
+      <div><strong>한글 TXT 깨짐 해결</strong></div>
+      <div class="sub" style="margin-top:8px">
+        UTF-8, EUC-KR(완성형), CP949 계열을 우선 시도합니다. 자동 판별이 애매하면 파일 카드 안의 인코딩 변경으로 다시 표시할 수 있습니다.
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <button onclick="exportBackup()">백업 내보내기</button>
+        <button onclick="document.getElementById('backupInput').click()">백업 가져오기</button>
+        <input id="backupInput" type="file" accept="application/json" class="hidden" onchange="importBackup(event)" />
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="danger" onclick="resetAll()">전체 초기화</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <div class="tab active" data-view="explorer" onclick="showView('explorer')">탐색기</div>
+  <div class="tab" data-view="search" onclick="showView('search')">검색</div>
+  <div class="tab" data-view="unused" onclick="showView('unused')">정리</div>
+  <div class="tab" data-view="settings" onclick="showView('settings')">설정</div>
+</nav>
+
+<script>
+let db = JSON.parse(localStorage.getItem('harness-db-v2') || '{"files":[],"recentSearches":[]}');
+
+function save(){ localStorage.setItem('harness-db-v2', JSON.stringify(db)); }
+function fmtSize(n){ if(!n && n!==0) return '-'; if(n<1024) return n+'B'; if(n<1024*1024) return (n/1024).toFixed(1)+'KB'; return (n/1024/1024).toFixed(1)+'MB'; }
+function now(){ return Date.now(); }
+function escapeHtml(s){ return (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function showView(view){
+  ['explorer','search','unused','settings'].forEach(v=>{
+    document.getElementById('view-'+v).classList.toggle('hidden', v!==view);
+    document.querySelector(`[data-view="${v}"]`).classList.toggle('active', v===view);
+  });
+  if(view==='search') renderSearch();
+  if(view==='unused') renderUnused();
+}
+
+function looksBroken(text){
+  if(!text) return false;
+  const sample = text.slice(0, 3000);
+  const q = (sample.match(/\uFFFD/g) || []).length;
+  const weird = (sample.match(/[�￠￡￢]/g) || []).length;
+  const bad = (sample.match(/\?{4,}/g) || []).length;
+  return q > 2 || weird > 3 || bad > 0;
+}
+
+async function decodeBest(file){
+  const buf = await file.arrayBuffer();
+  const lower = file.name.toLowerCase();
+  const isTextLike =
+    (file.type || '').startsWith('text/') ||
+    /json|javascript|xml|csv|markdown/.test((file.type || '').toLowerCase()) ||
+    /\.(txt|md|json|csv|js|html|xml|log|ini|cfg)$/i.test(lower);
+
+  if(!isTextLike){
+    return { content:'', encoding:'binary', textLike:false };
+  }
+
+  const tries = [];
+  const labels = ['utf-8', 'euc-kr'];
+  for (const label of labels){
+    try{
+      const td = new TextDecoder(label, { fatal:false });
+      const text = td.decode(buf);
+      tries.push({ label, text, broken: looksBroken(text) });
+    }catch(e){}
+  }
+
+  try{
+    const td = new TextDecoder('utf-8', { fatal:false, ignoreBOM:false });
+    const text = td.decode(buf);
+    tries.push({ label:'utf-8-bom', text, broken: looksBroken(text) });
+  }catch(e){}
+
+  let picked = tries.find(x => !x.broken) || tries[0] || { label:'utf-8', text:'', broken:false };
+
+  if (picked.label === 'utf-8-bom') picked.label = 'utf-8';
+
+  return { content:picked.text, encoding:picked.label, textLike:true };
+}
+
+async function importFiles(){
+  const files = Array.from(document.getElementById('picker').files || []);
+  for(const f of files){
+    const decoded = await decodeBest(f);
+    const item = {
+      id: crypto.randomUUID(),
+      name: f.name,
+      size: f.size,
+      type: f.type || 'unknown',
+      lastModified: f.lastModified || now(),
+      importedAt: now(),
+      lastOpenedAt: null,
+      favorite: false,
+      content: decoded.content,
+      encoding: decoded.encoding,
+      textLike: decoded.textLike,
+      blobUrl: URL.createObjectURL(f)
+    };
+    db.files.push(item);
+  }
+  save();
+  render();
+  alert('가져오기 완료');
+}
+
+function openFile(id){
+  const item = db.files.find(x=>x.id===id);
+  if(!item) return;
+  item.lastOpenedAt = now();
+  save();
+
+  const wrap = document.getElementById('preview-'+id);
+  if(!wrap) return;
+
+  const lower = item.name.toLowerCase();
+  let html = '';
+
+  if((item.type||'').startsWith('image/')){
+    html = `<div class="preview"><img src="${item.blobUrl}" alt=""></div>`;
+  } else if(item.type === 'application/pdf' || lower.endsWith('.pdf')){
+    html = `<div class="preview"><iframe src="${item.blobUrl}" height="480"></iframe></div>`;
+  } else if(item.textLike){
+    html = `
+      <div class="encoding">
+        <div class="row">
+          <span class="tag">인코딩: ${item.encoding || 'utf-8'}</span>
+          <button onclick="changeEncoding('${item.id}','utf-8')">UTF-8</button>
+          <button onclick="changeEncoding('${item.id}','euc-kr')">EUC-KR</button>
+        </div>
+      </div>
+      <div class="preview"><pre>${escapeHtml((item.content || '').slice(0,10000))}</pre></div>
+    `;
+  } else {
+    html = `<div class="preview"><pre>미리보기를 지원하지 않는 형식입니다.</pre></div>`;
+  }
+
+  wrap.innerHTML = html;
+  renderUnused();
+}
+
+async function changeEncoding(id, encoding){
+  const item = db.files.find(x=>x.id===id);
+  if(!item) return;
+  try{
+    const res = await fetch(item.blobUrl);
+    const buf = await res.arrayBuffer();
+    const td = new TextDecoder(encoding, { fatal:false });
+    item.content = td.decode(buf);
+    item.encoding = encoding;
+    save();
+    openFile(id);
+    renderSearch();
+  }catch(e){
+    alert('인코딩 변경 실패');
+  }
+}
+
+function toggleFav(id){
+  const item = db.files.find(x=>x.id===id); if(!item) return;
+  item.favorite = !item.favorite; save(); render(); renderUnused();
+}
+function renameFile(id){
+  const item = db.files.find(x=>x.id===id); if(!item) return;
+  const next = prompt('새 이름', item.name);
+  if(next){ item.name = next; save(); render(); renderSearch(); renderUnused(); }
+}
+function deleteFile(id){
+  if(!confirm('삭제하시겠습니까?')) return;
+  db.files = db.files.filter(x=>x.id!==id); save(); render(); renderSearch(); renderUnused();
+}
+
+function render(){
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const sortBy = document.getElementById('sortBy').value;
+  let items = db.files.filter(x=>!q || x.name.toLowerCase().includes(q) || (x.content||'').toLowerCase().includes(q));
+  items.sort((a,b)=>{
+    if(sortBy==='name') return a.name.localeCompare(b.name);
+    if(sortBy==='date') return (b.lastModified||0) - (a.lastModified||0);
+    if(sortBy==='size') return (b.size||0) - (a.size||0);
+    if(sortBy==='type') return (a.type||'').localeCompare(b.type||'');
+    return 0;
+  });
+  const root = document.getElementById('fileList');
+  root.innerHTML = items.length ? items.map(item => `
+    <div class="file">
+      <div class="row" style="justify-content:space-between">
+        <div class="name">${item.favorite ? '★ ' : ''}${escapeHtml(item.name)}</div>
+        <span class="tag">${escapeHtml(item.type || 'unknown')}</span>
+      </div>
+      <div class="meta">크기 ${fmtSize(item.size)} · 수정 ${new Date(item.lastModified).toLocaleString('ko-KR')}</div>
+      ${item.textLike ? `<div class="meta">텍스트 인코딩 ${escapeHtml(item.encoding || 'utf-8')}</div>` : ''}
+      <div class="row" style="margin-top:10px">
+        <button onclick="openFile('${item.id}')">열기</button>
+        <button onclick="toggleFav('${item.id}')">${item.favorite ? '즐겨찾기 해제' : '즐겨찾기'}</button>
+        <button onclick="renameFile('${item.id}')">이름변경</button>
+        <button class="danger" onclick="deleteFile('${item.id}')">삭제</button>
+      </div>
+      <div id="preview-${item.id}"></div>
+    </div>
+  `).join('') : `<div class="card muted">가져온 파일이 없습니다.</div>`;
+}
+
+function renderSearch(){
+  const q = document.getElementById('globalSearch').value.trim().toLowerCase();
+  if(q){
+    if(!db.recentSearches.includes(q)){ db.recentSearches.unshift(q); db.recentSearches = db.recentSearches.slice(0,10); save(); }
+  }
+  document.getElementById('recentSearches').innerHTML = db.recentSearches.length
+    ? db.recentSearches.map(s=>`<span class="tag" style="margin-right:6px;cursor:pointer" onclick="document.getElementById('globalSearch').value='${s.replace(/'/g,"&#39;")}';renderSearch()">${escapeHtml(s)}</span>`).join('')
+    : '없음';
+  const items = db.files.filter(x=>!q || x.name.toLowerCase().includes(q) || (x.content||'').toLowerCase().includes(q));
+  document.getElementById('searchResults').innerHTML = items.length
+    ? items.map(x=>`<div class="file"><div class="name">${escapeHtml(x.name)}</div><div class="meta">${fmtSize(x.size)} · ${escapeHtml(x.type || 'unknown')}</div>${x.textLike ? `<div class="meta">인코딩 ${escapeHtml(x.encoding || 'utf-8')}</div>` : ''}</div>`).join('')
+    : `<div class="card muted">검색 결과가 없습니다.</div>`;
+}
+
+function renderUnused(){
+  const days = Number(document.getElementById('unusedDays').value || 30);
+  const limit = now() - days*24*60*60*1000;
+  const items = db.files.filter(x => (x.lastOpenedAt || x.importedAt) < limit);
+  document.getElementById('unusedList').innerHTML = items.length
+    ? items.map(x=>`<div class="file"><div class="name">${escapeHtml(x.name)}</div><div class="meta">최근 사용 ${new Date(x.lastOpenedAt || x.importedAt).toLocaleString('ko-KR')}</div><div class="row" style="margin-top:8px"><button onclick="openFile('${x.id}')">열기</button><button class="danger" onclick="deleteFile('${x.id}')">삭제</button></div></div>`).join('')
+    : `<div class="card muted">조건에 맞는 파일이 없습니다.</div>`;
+}
+
+function exportBackup(){
+  const data = new Blob([JSON.stringify(db, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(data);
+  a.download = 'harness-backup.json';
+  a.click();
+}
+function importBackup(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      db = JSON.parse(reader.result);
+      save();
+      render(); renderSearch(); renderUnused();
+      alert('백업 복원 완료');
+    }catch(err){ alert('복원 실패'); }
+  };
+  reader.readAsText(file);
+}
+function resetAll(){
+  if(!confirm('전체 데이터를 초기화하시겠습니까?')) return;
+  db = {files:[], recentSearches:[]}; save(); render(); renderSearch(); renderUnused();
+}
+
+render(); renderSearch(); renderUnused();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
